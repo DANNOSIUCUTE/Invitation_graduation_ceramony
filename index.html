@@ -314,7 +314,7 @@
       </div>
 
       <button id="openHostModalBtn"
-        class="text-cyber-cyan hover:text-white underline decoration-dotted underline-offset-4 transition cursor-pointer">
+        class="hidden text-cyber-cyan hover:text-white underline decoration-dotted underline-offset-4 transition cursor-pointer">
         ⚙️ Tạo link mời cá nhân (?guest=...)
       </button>
     </footer>
@@ -397,7 +397,11 @@
 
       // [TÙY CHỌN NÂNG CAO] Gắn link Webhook (Discord / Telegram / Google Apps Script)
       // để nhận thông báo ngay khi có bạn bè bấm nút "Chắc chắn tham dự":
-      webhookUrl: ""
+      webhookUrl: "",
+
+      // Khóa bí mật để mở công cụ tạo link mời (Host Mode).
+      // Chỉ hiển thị khi mở link kèm #<hostKey>, ?admin=<hostKey> hoặc ?host=<hostKey>
+      hostKey: "danno-host"
     };
 
     // -----------------------------------------------------------------------
@@ -717,13 +721,26 @@
     // -----------------------------------------------------------------------
     // 5. MODAL TẠO LINK MỜI NHANH CHO CHỦ NHÂN (HOST MODE)
     // -----------------------------------------------------------------------
+    const openHostModalBtn = document.getElementById('openHostModalBtn');
     const hostModal = document.getElementById('hostModal');
     const hostGuestInput = document.getElementById('hostGuestInput');
     const generatedLinkOutput = document.getElementById('generatedLinkOutput');
 
+    function isHostMode() {
+      const key = (INVITE_CONFIG.hostKey || '').trim();
+      if (!key) return false;
+      try {
+        const params = new URLSearchParams(window.location.search);
+        const hash = decodeURIComponent(window.location.hash.replace(/^#/, ''));
+        return params.get('admin') === key || params.get('host') === key || hash === key;
+      } catch (e) {
+        return false;
+      }
+    }
+
     function updateGeneratedLink() {
       const name = hostGuestInput.value.trim();
-      const baseUrl = window.location.origin + window.location.pathname;
+      const baseUrl = window.location.href.split('?')[0].split('#')[0];
       if (name) {
         generatedLinkOutput.value = `${baseUrl}?guest=${encodeURIComponent(name)}`;
       } else {
@@ -731,35 +748,60 @@
       }
     }
 
-    document.getElementById('openHostModalBtn').addEventListener('click', () => {
+    function openHostModal() {
+      if (!isHostMode()) return;
       hostModal.classList.remove('hidden');
       hostModal.classList.add('flex');
       updateGeneratedLink();
       hostGuestInput.focus();
-    });
+    }
 
-    document.getElementById('closeHostModalBtn').addEventListener('click', () => {
+    function closeHostModal() {
       hostModal.classList.add('hidden');
       hostModal.classList.remove('flex');
-    });
+    }
+
+    function syncHostMode(autoOpen = false) {
+      if (isHostMode()) {
+        openHostModalBtn.classList.remove('hidden');
+        if (autoOpen) openHostModal();
+      } else {
+        openHostModalBtn.classList.add('hidden');
+        closeHostModal();
+      }
+    }
+
+    openHostModalBtn.addEventListener('click', openHostModal);
+    document.getElementById('closeHostModalBtn').addEventListener('click', closeHostModal);
 
     hostModal.addEventListener('click', (e) => {
       if (e.target === hostModal) {
-        hostModal.classList.add('hidden');
-        hostModal.classList.remove('flex');
+        closeHostModal();
       }
     });
 
+    window.addEventListener('hashchange', () => syncHostMode(true));
+
     hostGuestInput.addEventListener('input', updateGeneratedLink);
 
-    document.getElementById('copyGeneratedLinkBtn').addEventListener('click', () => {
+    document.getElementById('copyGeneratedLinkBtn').addEventListener('click', async () => {
+      const text = generatedLinkOutput.value;
       generatedLinkOutput.select();
       generatedLinkOutput.setSelectionRange(0, 99999);
       try {
-        document.execCommand('copy');
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          await navigator.clipboard.writeText(text);
+        } else {
+          document.execCommand('copy');
+        }
         showToast("Đã copy link mời! Dán vào Messenger/Zalo để gửi ngay.");
       } catch (err) {
-        showToast("Hãy bôi đen và copy đường link phía trên nhé!");
+        try {
+          document.execCommand('copy');
+          showToast("Đã copy link mời! Dán vào Messenger/Zalo để gửi ngay.");
+        } catch (fallbackErr) {
+          showToast("Hãy bôi đen và copy đường link phía trên nhé!");
+        }
       }
     });
 
@@ -821,6 +863,7 @@
     // Khởi chạy toàn bộ ứng dụng khi tải xong trang
     window.addEventListener('DOMContentLoaded', () => {
       applyConfigToDOM();
+      syncHostMode(true);
       initMatrixCanvas();
       runBootSequence();
     });
